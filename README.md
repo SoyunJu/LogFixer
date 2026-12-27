@@ -3,7 +3,7 @@
 > **장애 탐지부터 원인 분석, 서버 조치, 결과 보고까지 전 과정을 자동화한 AI Agent 백엔드 시스템**  
 > Python · FastAPI · OpenAI API · RAG · SSH · Slack · Docker
 
-LogCollector(LC)와 webhook으로 연동하여 인프라 장애를 자동 분석·조치하고,  
+[LogCollector](https://github.com/SoyunJu/LogCollector)(LC)와 webhook으로 연동하여 인프라 장애를 자동 분석·조치하고,  
 꼭 필요한 두 지점에서만 담당자의 Slack 승인을 받는 **Human-in-the-Loop** 구조를 구현했습니다.
 
 ---
@@ -156,26 +156,21 @@ SSH 실행이 실패하면 `ROLLING_BACK` 상태로 전이하고, 성공한 액�
 전이 규칙을 `ALLOWED_TRANSITIONS` 딕셔너리로 코드에 명시하고,  
 허용되지 않은 전이 시도는 즉시 예외를 발생시켜 잘못된 상태 변경을 원천 차단합니다.
 
+```mermaid
+stateDiagram-v2
+    [*] --> RECEIVED: 웹훅 수신
+    RECEIVED --> ANALYZING
+    ANALYZING --> PENDING_APPROVAL: 분석 완료
+    PENDING_APPROVAL --> RECEIVED: 재분석 요청
+    PENDING_APPROVAL --> EXECUTING: 담당자 승인
+    EXECUTING --> RESOLVED: 성공
+    EXECUTING --> ROLLING_BACK: 실패
+    ROLLING_BACK --> RECEIVED: 3회 미만, 재시도
+    ROLLING_BACK --> ESCALATED: 3회 이상, 수동 대응
+    RESOLVED --> RECEIVED: 같은 장애 재발
 ```
-RECEIVED
-   │
-   ▼
-ANALYZING
-   │
-   ▼
-PENDING_APPROVAL ──(재분석 요청)──→ RECEIVED
-   │
-   ▼ (담당자 승인)
-EXECUTING
-   │
-   ├──(성공)──→ RESOLVED ──→ LC 상태 변경 + addendum 저장
-   │
-   └──(실패)──→ ROLLING_BACK
-                    │
-                    ├──(retry < 3)──→ RECEIVED (재시도)
-                    │
-                    └──(retry ≥ 3)──→ ESCALATED (수동 대응)
-```
+
+재발로 인한 재오픈은 웹훅을 받는 `upsert_incident`에서 처리하고, 나머지 전이는 아래 표로 통제합니다.
 
 ```python
 # app/status/machine.py
